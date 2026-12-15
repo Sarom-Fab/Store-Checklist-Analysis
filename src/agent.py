@@ -164,7 +164,7 @@ Rules:
 def answer_question(df: pd.DataFrame, question: str, person: str | None = None, chat_history: list[dict] | None = None) -> str:
     if not GROQ_API_KEY:
         return (
-            "GROQ_API_KEY is not set. Add it to your .env file (GROQ_API_KEY=...) and restart the app. "
+            "GROQ_API_KEY is not set. Add it to .env (local) or to deployment Secrets (GROQ_API_KEY=...) and restart/redeploy. "
             "The dashboard/metrics still work without it; only the AI Q&A/summary needs the key."
         )
     context = build_context(df, question, person=person)
@@ -187,7 +187,7 @@ def answer_question(df: pd.DataFrame, question: str, person: str | None = None, 
 def generate_person_summary(df: pd.DataFrame, person: str) -> str:
     """Generate a grounded behaviour/performance summary for one person."""
     if not GROQ_API_KEY:
-        return "GROQ_API_KEY not set — add it to .env to generate AI summaries."
+        return "GROQ_API_KEY not set — add it to .env (local) or deployment Secrets to generate AI summaries."
     p_df = df[df["person"] == person].copy() if "person" in df.columns else df.iloc[0:0].copy()
     if p_df.empty:
         return f"No data found for person: {person}"

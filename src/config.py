@@ -5,16 +5,31 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-GOOGLE_SERVICE_ACCOUNT_JSON = os.getenv(
+
+def _secret(name: str, default: str = "") -> str:
+    val = os.getenv(name)
+    if val not in (None, ""):
+        return val
+    try:
+        import streamlit as st
+        if name in st.secrets:
+            s = st.secrets[name]
+            return s if isinstance(s, str) else str(s)
+    except Exception:
+        pass
+    return default
+
+
+GOOGLE_SERVICE_ACCOUNT_JSON = _secret(
     "GOOGLE_SERVICE_ACCOUNT_JSON",
     str(BASE_DIR / "gen-lang-client-0264245985-c30997693a04.json"),
 )
-SHEET_ID = os.getenv("SHEET_ID", "1fjIR2Yot_VtdbVAlm9UQwQIwUWZ3SQOFBXl0WPCaL1A")
-SHEET_TAB = os.getenv("SHEET_TAB", "Form Responses 1")
+SHEET_ID = _secret("SHEET_ID", "1fjIR2Yot_VtdbVAlm9UQwQIwUWZ3SQOFBXl0WPCaL1A")
+SHEET_TAB = _secret("SHEET_TAB", "Form Responses 1")
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+GROQ_API_KEY = _secret("GROQ_API_KEY", "")
+GROQ_MODEL = _secret("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_BASE_URL = _secret("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 
 # The checklist columns we expect (from the form). Used to compute compliance.
 CHECKLIST_ITEMS = [

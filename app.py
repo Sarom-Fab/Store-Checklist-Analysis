@@ -117,7 +117,7 @@ with st.sidebar:
     st.subheader("AI agent")
     st.caption(f"Model: {GROQ_MODEL}")
     if not GROQ_API_KEY:
-        st.warning("GROQ_API_KEY not set. Add it to .env to enable Q&A and summaries.")
+        st.warning("GROQ_API_KEY not set. Add it in .env (local) or in deployment Secrets to enable Q&A and summaries.")
     else:
         st.success("Groq connected")
 
@@ -698,10 +698,17 @@ with tab_person:
             grp = vdf.groupby("Store name", dropna=False)
             freq = grp.size().reset_index(name="Visit count")
             if "timestamp_dt" in vdf.columns:
-                last_dates = grp["timestamp_dt"].max().reset_index(name="Last visit dt")
-                freq = freq.merge(last_dates, on="Store name", how="left")
+                dates = grp["timestamp_dt"].apply(
+                    lambda s: sorted([d for d in pd.to_datetime(s, errors="coerce").dropna()])
+                ).reset_index(name="dates")
+                freq = freq.merge(dates, on="Store name", how="left")
+                freq["Visit dates"] = freq["dates"].apply(
+                    lambda ds: ", ".join([pd.Timestamp(d).strftime("%d-%m-%Y") for d in ds]) if isinstance(ds, list) and len(ds) > 0 else "Date not available"
+                )
+                freq["Last visit dt"] = freq["dates"].apply(lambda ds: ds[-1] if isinstance(ds, list) and len(ds) > 0 else pd.NaT)
                 freq["Last visit"] = pd.to_datetime(freq["Last visit dt"], errors="coerce").dt.strftime("%d-%m-%Y").fillna("N/A")
             else:
+                freq["Visit dates"] = "Date not available"
                 freq["Last visit"] = "N/A"
             freq = freq.sort_values(["Visit count", "Store name"], ascending=[False, True]).reset_index(drop=True)
 
@@ -720,9 +727,9 @@ with tab_person:
             else:
                 st.info("No customer visit data.")
 
-            with st.expander("Customer visit summary table", expanded=False):
+            with st.expander("Customer visit summary table (all visit dates)", expanded=False):
                 st.dataframe(
-                    freq[["Store name", "Visit count", "Last visit"]].rename(columns={"Store name": "Customer / store"}),
+                    freq[["Store name", "Visit count", "Visit dates"]].rename(columns={"Store name": "Customer / store"}),
                     use_container_width=True, hide_index=True, height=260
                 )
         else:
