@@ -26,6 +26,8 @@ from src.metrics import (
     checklist_compliance_by_person,
     top_text_values,
     explain_option_breakdown,
+    explain_detail_breakdown,
+    attendance_breakdown,
     store_issues,
     person_detail,
     performance_by_dimension,
@@ -473,29 +475,6 @@ with tab_overview:
 
         p3, p4 = st.columns(2, gap="large")
         with p3:
-            # show two key follow-through metrics (separate chart, not overloaded)
-            follow = pk.melt(id_vars=["Person"], value_vars=["Commitment Yes %", "Display Yes %"],
-                             var_name="Metric", value_name="Percent")
-            fig = px.bar(follow, x="Person", y="Percent", color="Metric", barmode="group",
-                         title="Commitment & display % by person")
-            fig.update_layout(xaxis_tickangle=-30)
-            fig.update_yaxes(range=[0, 100], ticksuffix="%")
-            fig = style_fig(fig, height=360)
-            st.plotly_chart(fig, use_container_width=True)
-        with p4:
-            fig = px.scatter(
-                pk, x="Visits", y="Avg checklist completion %",
-                size="Avg notes filled", color="Blocked #", hover_name="Person",
-                title="Quality vs volume (bubble = avg notes filled)",
-                labels={"Avg checklist completion %": "Avg completion %", "Blocked #": "Blocked cases"},
-            )
-            fig.update_traces(marker=dict(line=dict(width=1, color="#FFFFFF"), opacity=0.85))
-            fig.update_yaxes(range=[0, 100], ticksuffix="%")
-            fig = style_fig(fig, height=360)
-            st.plotly_chart(fig, use_container_width=True)
-
-        p5, p6 = st.columns(2, gap="large")
-        with p5:
             ex_sum = explain_option_breakdown(fdf)
             if not ex_sum.empty:
                 fig = px.bar(ex_sum.sort_values("Covered %", ascending=True), x="Covered %", y="Explain point", orientation="h",
@@ -506,7 +485,7 @@ with tab_overview:
                 st.plotly_chart(fig, use_container_width=True)
             else:
                 st.info("No explain-point data.")
-        with p6:
+        with p4:
             risk = pk[pk["Blocked #"] > 0].sort_values("Blocked #", ascending=True)
             if not risk.empty:
                 fig = px.bar(risk, x="Blocked #", y="Person", orientation="h", title="Blocked payment cases by person",
@@ -588,6 +567,29 @@ with tab_overview:
             st.plotly_chart(figp, use_container_width=True)
         else:
             st.info("No payment status data.")
+
+    c3, c4 = st.columns(2, gap="large")
+    with c3:
+        ab = attendance_breakdown(fdf)
+        if not ab.empty:
+            fig = px.bar(ab, x="attendance_norm", y="count", title="Attendance (visit context)",
+                         labels={"attendance_norm":"Attendance","count":"Entries"}, text="count")
+            fig.update_traces(marker_color="#0EA5A4", textposition="outside", cliponaxis=False)
+            fig = style_fig(fig, height=320)
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("No attendance data.")
+    with c4:
+        ed = explain_detail_breakdown(fdf)
+        if not ed.empty:
+            fig = px.bar(ed.sort_values("Captured %", ascending=True), x="Captured %", y="Explain detail", orientation="h",
+                         title="New explain-detail capture (4 follow-up questions)", text="Captured %")
+            fig.update_traces(marker_color="#8B5CF6", texttemplate="%{text:.0f}%", textposition="outside", cliponaxis=False)
+            fig.update_xaxes(range=[0,100])
+            fig = style_fig(fig, height=320)
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("No explain-detail data yet.")
 
     st.divider()
     st.subheader("Per-person summary (detailed)")
@@ -1043,6 +1045,96 @@ with tab_insights:
         latest["Gaps / missing"] = latest.apply(gap_list, axis=1)
         latest["Gap count"] = latest["Gaps / missing"].apply(lambda x: 0 if not str(x).strip() else len([p for p in str(x).split(";") if p.strip()]))
 
+        # ---- Customer behavior charts ----
+        st.markdown("**Customer behaviour over visits (all filtered visits)**")
+        st.caption("How stores are behaving across visits: repeat coverage, follow-through, and visit quality trends.")
+
+        store_agg = fdf.groupby("Store name").agg(
+            Visits=("Store name","size"),
+            Unique_persons=("person","nunique") if "person" in fdf.columns else ("Store name","size"),
+            Avg_completion=("checklist_completion_pct","mean") if "checklist_completion_pct" in fdf.columns else ("Store name","size"),
+            Commitment_yes_pct=("Store commitment received. (norm)", lambda s: round((s=="Yes").mean()*100,1)) if "Store commitment received. (norm)" in fdf.columns else ("Store name","size"),
+            Display_yes_pct=("Does the store have Sarom display? (norm)", lambda s: round((s=="Yes").mean()*100,1)) if "Does the store have Sarom display? (norm)" in fdf.columns else ("Store name","size"),
+            Blocked_pct=("payment_status_norm", lambda s: round((s=="Blocked").mean()*100,1)) if "payment_status_norm" in fdf.columns else ("Store name","size"),
+            Last_visit=("timestamp_dt","max") if "timestamp_dt" in fdf.columns else ("Store name","size"),
+        ).reset_index()
+        if "Avg_completion" in store_agg.columns:
+            store_agg["Avg_completion"] = pd.to_numeric(store_agg["Avg_completion"], errors="coerce").round(1)
+
+        cb1, cb2 = st.columns(2, gap="large")
+        with cb1:
+            if not store_agg.empty:
+                top_freq = store_agg.sort_values(["Visits","Store name"], ascending=[True, True]).tail(15)
+                fig = px.bar(top_freq, x="Visits", y="Store name", orientation="h",
+                             title="Most visited customers/stores (top 15)", text="Visits",
+                             labels={"Store name":"Customer / store"})
+                fig.update_traces(marker_color="#6366F1", textposition="outside", cliponaxis=False)
+                fig = style_fig(fig, height=max(320, 28*len(top_freq)))
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("No store visit data.")
+        with cb2:
+            if "timestamp_dt" in fdf.columns and fdf["timestamp_dt"].notna().any():
+                ts_store = timeseries(fdf, freq="M")
+                if not ts_store.empty:
+                    fig = px.line(ts_store, x="period", y="visits", markers=True,
+                                  title="Customer visit volume over time (monthly)",
+                                  labels={"period":"Month","visits":"Visits"})
+                    fig.update_traces(line=dict(color=PRIMARY, width=3), marker=dict(size=7))
+                    fig = style_fig(fig, height=320)
+                    st.plotly_chart(fig, use_container_width=True)
+                else:
+                    st.info("No time trend data.")
+            else:
+                st.info("No timestamp data.")
+
+        cb3, cb4 = st.columns(2, gap="large")
+        with cb3:
+            if not store_agg.empty:
+                fig = px.scatter(
+                    store_agg, x="Visits", y="Avg_completion", hover_name="Store name",
+                    size="Visits", color="Blocked_pct",
+                    title="Store behaviour: visit frequency vs checklist completion",
+                    labels={"Avg_completion":"Avg checklist completion %","Blocked_pct":"Blocked %"},
+                )
+                fig.update_traces(marker=dict(opacity=0.8, line=dict(width=1, color="#FFFFFF")))
+                fig.update_yaxes(range=[0,100], ticksuffix="%")
+                fig = style_fig(fig, height=340)
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("No store behaviour data.")
+        with cb4:
+            # follow-through across all visits (overall customer response signals)
+            signals = []
+            sig_map = [
+                ("Commitment received", "Store commitment received. (norm)"),
+                ("Sarom display present", "Does the store have Sarom display? (norm)"),
+                ("Scheme explained", "Explained current incentive/discount scheme (norm)"),
+                ("Target proposed", "Proposed higher bedsheet/fabric order target (norm)"),
+                ("Refill confirmed", "Confirmed stock refill quantity with the store (norm)"),
+                ("OOS checked", "Checked for out-of-stock colours or designs. (norm)"),
+            ]
+            for label, col in sig_map:
+                if col in fdf.columns:
+                    s = fdf[col]
+                    denom = len(s)
+                    if denom:
+                        signals.append({"Signal": label, "Yes %": round((s=="Yes").mean()*100,1), "No %": round((s=="No").mean()*100,1), "Blank/Other %": round(((~s.isin(["Yes","No"]))).mean()*100,1)})
+            sig_df = pd.DataFrame(signals)
+            if not sig_df.empty:
+                melt = sig_df.melt(id_vars=["Signal"], value_vars=["Yes %","No %","Blank/Other %"], var_name="Response", value_name="Percent")
+                fig = px.bar(melt, x="Percent", y="Signal", color="Response", orientation="h", barmode="stack",
+                             title="Customer follow-through signals (all visits)",
+                             color_discrete_map={"Yes %":"#16A34A","No %":"#DC2626","Blank/Other %":"#CBD5E1"})
+                fig.update_xaxes(range=[0,100], ticksuffix="%")
+                fig = style_fig(fig, height=340)
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("No follow-through signal data.")
+
+        st.markdown("**Single-visit / latest-visit behaviour signals**")
+        st.caption("These focus on the latest visit per store to show the current state of each customer.")
+
         # ---- Gap overview ----
         st.markdown("**Where customers/stores need attention (latest visit per store)**")
         gap_counts = {
@@ -1081,6 +1173,30 @@ with tab_insights:
             fig_gap = style_fig(fig_gap, height=280, title="Stores with missing signals (latest visit)")
             fig_gap.update_layout(yaxis={"categoryorder": "total ascending"})
             st.plotly_chart(fig_gap, use_container_width=True)
+
+        sg1, sg2 = st.columns(2, gap="large")
+        with sg1:
+            # payment status on latest visit per store
+            if "payment_status_norm" in latest.columns:
+                pay = latest["payment_status_norm"].fillna("Blank").value_counts().reset_index()
+                pay.columns = ["Payment status", "Stores"]
+                color_map = {"Active":"#059669","Blocked":"#DC2626","Blank":"#94A3B8","NA":"#CBD5E1"}
+                fig = px.bar(pay, x="Payment status", y="Stores", color="Payment status",
+                             color_discrete_map=color_map, title="Latest payment status by store", text="Stores")
+                fig.update_traces(textposition="outside", cliponaxis=False)
+                fig = style_fig(fig, height=300)
+                st.plotly_chart(fig, use_container_width=True)
+        with sg2:
+            # stores by number of gaps (latest visit)
+            if "Gap count" in latest.columns:
+                gap_bins = latest["Gap count"].value_counts().sort_index().reset_index()
+                gap_bins.columns = ["Gap count", "Stores"]
+                gap_bins["Gap count"] = gap_bins["Gap count"].astype(str)
+                fig = px.bar(gap_bins, x="Gap count", y="Stores", title="How many gaps stores have (latest visit)",
+                             text="Stores", labels={"Gap count":"Number of gaps"})
+                fig.update_traces(marker_color=ACCENT, textposition="outside", cliponaxis=False)
+                fig = style_fig(fig, height=300)
+                st.plotly_chart(fig, use_container_width=True)
 
         # ---- Store priority table ----
         st.markdown("**Store priority table (what is missing / needs action)**")

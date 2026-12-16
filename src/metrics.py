@@ -279,6 +279,30 @@ def explain_option_breakdown(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def explain_detail_breakdown(df: pd.DataFrame) -> pd.DataFrame:
+    """Whether the 4 new explain-elaboration fields were captured."""
+    items = [
+        ("Margin explained - who/feedback", "margin_detail_filled"),
+        ("Free/reasonable book policy explanation", "book_policy_detail_filled"),
+        ("USP stocks shared", "usp_shared_yes"),
+        ("Wide product basket examples", "wide_basket_detail_filled"),
+    ]
+    rows = []
+    total = len(df)
+    for label, col in items:
+        if col in df.columns and total:
+            yes = int(df[col].fillna(False).astype(bool).sum())
+            rows.append({"Explain detail": label, "Captured %": round(yes / total * 100, 1), "Captured": yes, "Missing": total - yes})
+    return pd.DataFrame(rows)
+
+
+def attendance_breakdown(df: pd.DataFrame) -> pd.DataFrame:
+    col = "attendance_norm"
+    if df.empty or col not in df.columns:
+        return pd.DataFrame()
+    return df.groupby(col).size().reset_index(name="count").sort_values("count", ascending=False)
+
+
 def store_issues(df: pd.DataFrame) -> pd.DataFrame:
     """Rows that look like payment issues / blocked / notable follow-ups."""
     if df.empty:

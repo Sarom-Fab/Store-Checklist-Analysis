@@ -98,6 +98,4 @@ TEXT_NOTE_COLS = [
     "What specific examples demonstrate how Sarom offers a wide product basket across different price points, designs, qualities, and categories?",
     "Name of continued catalogues on the shelf",
     "Notes — Which new products pitched for display",
-    "Name of Sarom products on display already.",
-    "Where were the products positioned?",
 ]
